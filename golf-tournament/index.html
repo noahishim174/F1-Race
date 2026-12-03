@@ -58,6 +58,11 @@ td.l,th.l{text-align:left}
 .mv.up{color:#2e9e57} .mv.dn{color:var(--under)}
 .leader td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .lb-name{font-weight:600}
+.namebtn{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:2px 0;cursor:pointer;text-align:left;border-bottom:1px dashed var(--muted)}
+.namebtn:hover{color:var(--green)}
+.nameedit{display:flex;gap:6px;align-items:center}
+.nameedit input{width:130px;padding:5px 7px}
+.nameedit input.hcp{width:56px}
 .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--green-2);color:var(--green);font-weight:700;margin-left:6px}
 /* scorecard */
 .sc td{padding:3px}
@@ -124,7 +129,7 @@ function blank(){
 }
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch(e){ S = blank(); }
-let tab = 'board', day = firstOpenDay();
+let tab = 'board', day = firstOpenDay(), editing = -1;
 /* ---------- storage: shared db when published, else this browser ---------- */
 let mode='local', DB=null, canWrite=true, loading=false, pendingRender=false;
 const cardKey=(d,p)=>`d${d}-p${p}`;
@@ -269,7 +274,9 @@ function viewBoard(){
   const prevPos = {}; if(prev) prev.forEach(r=>prevPos[r.p]=r.pos);
   let h = `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px">
     <h2 style="margin:0">Leaderboard</h2>
-    <label class="small row" style="gap:6px"><input type="checkbox" id="netToggle" ${S.useNet?'checked':''}> Use handicaps (net)</label></div>
+    <div class="row"><label class="small row" style="gap:6px"><input type="checkbox" id="netToggle" ${S.useNet?'checked':''}> Use handicaps (net)</label>
+    ${canWrite?'<button class="btn small" id="editPlayers">Edit players</button>':''}</div></div>
+    ${canWrite && S.players.every((P,i)=>P.name==='Player '+(i+1)) ? '<div class="notice">Tap a player name to type in your golfers, or use <b>Edit players</b> to do all 8 at once.</div>' : ''}
     <div class="scroll"><table><thead><tr>
       <th>Pos</th><th class="l">Player</th><th>${S.useNet?'Net':'To Par'}</th><th>Thru</th>
       ${S.days.map((_,d)=>`<th>R${d+1}</th>`).join('')}<th>Total</th>${S.useNet?'<th>Gross</th>':''}
@@ -286,7 +293,9 @@ function viewBoard(){
     const thru = r.holes===0 ? '–' : (live===NH || live===0 ? (live===NH?'F':'–') : live);
     h += `<tr class="${r.pos===1&&r.holes>0?'leader':''}">
       <td class="pos">${r.holes?((r.tied?'T':'')+r.pos):'–'} ${mv}</td>
-      <td class="l lb-name">${esc(P.name)}${P.hcp?`<span class="muted small"> (${P.hcp})</span>`:''}</td>
+      <td class="l lb-name">${editing===r.p
+        ? `<form class="nameedit" data-form="${r.p}"><input id="ed-name" value="${esc(P.name)}" maxlength="30" aria-label="Player name"><input id="ed-hcp" class="hcp" type="number" min="-10" max="54" value="${P.hcp}" aria-label="Handicap"><button class="btn primary small">Save</button></form>`
+        : (canWrite ? `<button class="namebtn" data-edit="${r.p}" title="Tap to rename">${esc(P.name)}</button>` : esc(P.name)) + (P.hcp?`<span class="muted small"> (${P.hcp})</span>`:'')}</td>
       <td class="topar ${r.holes?parCls(score):''}">${r.holes?fmtPar(score):'–'}</td>
       <td>${thru}</td>
       ${r.rounds.map(rd=>`<td>${rd.holes? (rd.done? rd.strokes : `<span class="muted">${fmtPar(rd.toPar)}*</span>`) :'–'}</td>`).join('')}
@@ -428,8 +437,8 @@ function viewSetup(){
     <div class="card"><h2>Players &amp; handicaps</h2><div class="setup-players">`;
   S.players.forEach((P,p)=>{
     h += `<div class="row"><span class="muted" style="width:18px">${p+1}</span>
-      <input type="text" data-pname="${p}" value="${esc(P.name)}">
-      <input type="number" data-phcp="${p}" value="${P.hcp}" min="-10" max="54" title="Handicap"></div>`;
+      <input type="text" data-pname="${p}" value="${esc(P.name)}" maxlength="30" aria-label="Player ${p+1} name" ${canWrite?'':'disabled'}>
+      <input type="number" data-phcp="${p}" value="${P.hcp}" min="-10" max="54" title="Handicap" aria-label="Player ${p+1} handicap" ${canWrite?'':'disabled'}></div>`;
   });
   h += `</div><p class="muted small">Handicap is used only when "Use handicaps (net)" is ticked on the leaderboard.</p></div>
     <div class="card"><h2>Courses &amp; pars</h2>`;
@@ -470,6 +479,12 @@ function refreshScoreInputs(){
 /* ---------- events ---------- */
 function bind(){
   const $ = s=>document.querySelector(s), $$ = s=>document.querySelectorAll(s);
+  $$('[data-edit]').forEach(b=>b.onclick=()=>{ editing=+b.dataset.edit; render(); const i=$('#ed-name'); i.focus(); i.select(); });
+  $$('[data-form]').forEach(f=>f.addEventListener('submit',e=>{ e.preventDefault(); const p=+f.dataset.form;
+    S.players[p]={name:$('#ed-name').value.trim().slice(0,30)||('Player '+(p+1)), hcp:+$('#ed-hcp').value||0};
+    editing=-1; save(); render(); toast('Saved'); }));
+  $$('[data-form] input').forEach(i=>i.addEventListener('keydown',e=>{ if(e.key==='Escape'){ editing=-1; render(); } }));
+  $('#editPlayers')?.addEventListener('click',()=>{ tab='setup'; render(); const i=document.querySelector('[data-pname="0"]'); i?.focus(); i?.select(); });
   $('#netToggle')?.addEventListener('change', e=>{ S.useNet=e.target.checked; save(); render(); });
   $$('[data-day]').forEach(b=>b.onclick=()=>{ day=+b.dataset.day; render(); });
   $$('.sc input.h').forEach(inp=>{
@@ -491,7 +506,9 @@ function bind(){
   armed($('#clearDay'),'Tap again to clear', ()=>{ S.scores[day]=S.players.map(()=>Array(NH).fill(null)); S.players.forEach((_,p)=>saveCard(day,p)); render(); });
   // setup
   $('#tname')?.addEventListener('input',e=>{ S.name=e.target.value; save(); document.getElementById('title').textContent=S.name||'Golf Tournament'; });
-  $$('[data-pname]').forEach(i=>i.oninput=()=>{ S.players[+i.dataset.pname].name=i.value||('Player '+(+i.dataset.pname+1)); save(); });
+  $$('[data-pname]').forEach(i=>{ const p=+i.dataset.pname;
+    i.oninput=()=>{ if(i.value.trim()){ S.players[p].name=i.value.trim(); save(); } };
+    i.onblur=()=>{ if(!i.value.trim()) i.value=S.players[p].name; }; });
   $$('[data-phcp]').forEach(i=>i.oninput=()=>{ S.players[+i.dataset.phcp].hcp=+i.value||0; save(); });
   $$('[data-course]').forEach(i=>i.oninput=()=>{ S.days[+i.dataset.course].course=i.value; save(); });
   $$('[data-par]').forEach(i=>i.onchange=()=>{ const [d,h]=i.dataset.par.split(':').map(Number);

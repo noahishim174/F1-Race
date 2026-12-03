@@ -119,22 +119,39 @@ td.l,th.l{text-align:left}
 <div class="toast" id="toast"></div>
 
 <script>
-const NP = 8, ND = 4, NH = 18;
+const NP = 8, ND = 4, NH = 9; // 9-hole rounds
 const KEY = 'golf-tournament-v1';
 const CUTS = [{after:0, n:2}, {after:1, n:2}]; // bottom 2 go home after Day 1, and again after Day 2
-const DEFAULT_PARS = [4,4,3,5,4,4,3,4,5, 4,3,4,5,4,4,3,5,4]; // par 72
+// Pebble Beach Golf Links: front 9 (holes 1-9) par 36, back 9 (holes 10-18) par 36
+const PEBBLE = {front:[4,5,4,4,3,5,3,4,4], back:[4,4,3,4,5,4,4,3,5]};
+const DEFAULT_DAYS = ['front','back','front','back'].map(n=>({course:'Pebble Beach', nine:n, pars:[...PEBBLE[n]]}));
+const clampPar = v => Math.max(3,Math.min(6,+v||4));
+function normDay(D,i){
+  const def = DEFAULT_DAYS[i];
+  if(!D || !Array.isArray(D.pars) || D.pars.length!==NH) return {...def, pars:[...def.pars]};
+  return {course:String(D.course||''), nine:D.nine==='back'?'back':'front', pars:D.pars.map(clampPar)};
+}
+function normalize(x){
+  x.days = Array.from({length:ND},(_,i)=>normDay(x.days&&x.days[i],i));
+  x.scores = Array.from({length:ND},(_,d)=>Array.from({length:NP},(_,p)=>{
+    const a = x.scores&&x.scores[d]&&x.scores[d][p];
+    return Array.from({length:NH},(_,h)=>{ const v=Array.isArray(a)?+a[h]:NaN; return v>=1&&v<=15?Math.round(v):null; });
+  }));
+  return x;
+}
+const holeNo = (d,i) => i + (S.days[d].nine==='back' ? 10 : 1);
 
 function blank(){
   return {
     name: 'Golf Tournament',
     players: Array.from({length:NP},(_,i)=>({name:'Player '+(i+1), hcp:0})),
-    days: Array.from({length:ND},(_,i)=>({course:'', pars:[...DEFAULT_PARS]})),
+    days: DEFAULT_DAYS.map(D=>({...D, pars:[...D.pars]})),
     scores: Array.from({length:ND},()=>Array.from({length:NP},()=>Array(NH).fill(null))),
     useNet: false
   };
 }
 let S;
-try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch(e){ S = blank(); }
+try { S = normalize(JSON.parse(localStorage.getItem(KEY)) || blank()); } catch(e){ S = blank(); }
 let tab = 'board', day = 0, editing = -1;
 /* ---------- storage: shared db when published, else this browser ---------- */
 let lastCutSig='', mode='local', DB=null, canWrite=true, loading=false, pendingRender=false;
@@ -191,8 +208,7 @@ async function initShared(){
     if(c && !dirty.config){
       if(typeof c.name==='string') S.name=c.name;
       if(Array.isArray(c.players)) c.players.slice(0,NP).forEach((P,i)=>{ S.players[i]={name:String(P&&P.name||'Player '+(i+1)), hcp:okNum(+(P&&P.hcp))||0}; });
-      if(Array.isArray(c.days)) c.days.slice(0,ND).forEach((D,i)=>{ S.days[i]={course:String(D&&D.course||''),
-        pars:(Array.isArray(D&&D.pars)&&D.pars.length===NH)?D.pars.map(v=>Math.max(3,Math.min(6,+v||4))):[...DEFAULT_PARS]}; });
+      if(Array.isArray(c.days)) S.days = Array.from({length:ND},(_,i)=>normDay(c.days[i],i));
       S.useNet=!!c.useNet;
     }
     done(snap); softRender();
@@ -228,7 +244,7 @@ function cutSummary(C){
   const lines = C.info.filter(x=>x.done).map(x=>{
     let t = `<b>Day ${x.after+1}:</b> ${x.gone.map(nm).join(' and ')} eliminated.`;
     if(x.exactTie) t += ` Still level with ${nm(x.tiedWith[0])} after countback, so settle it with a playoff and correct the scores if needed.`;
-    else if(x.countback) t += ` Tie on the cut line with ${nm(x.tiedWith[0])} decided by countback (back 9, 6, 3, last hole).`;
+    else if(x.countback) t += ` Tie on the cut line with ${nm(x.tiedWith[0])} decided by countback on that day (last 6, last 3, then last hole).`;
     return t;
   });
   const rule = `Elimination: bottom ${CUTS[0].n} go home after Day 1 and bottom ${CUTS[1].n} after Day 2, so the final ${NP-sum(CUTS.map(c=>c.n))} play Days 3 and 4.`;
@@ -251,7 +267,7 @@ function playerTotal(p, uptoDay=ND-1){
     strokes+=r.strokes; toPar+=r.toPar; holes+=r.holes;
   }
   const hcp = +S.players[p].hcp||0;
-  const netToPar = toPar - Math.round(hcp*holes/NH);
+  const netToPar = toPar - Math.round(hcp*holes/18); // 18-hole handicap, so a 9-hole round gets half
   return {p, strokes, toPar, netToPar, holes, rounds};
 }
 /* ---------- eliminations ---------- */
@@ -259,7 +275,7 @@ function playerTotal(p, uptoDay=ND-1){
 // last 18 / 9 / 6 / 3 / 1 holes. Higher = worse.
 function cutKey(p,d){
   const t=playerTotal(p,d), sc=S.scores[d][p], back=k=>sum(sc.slice(NH-k).map(v=>v||0));
-  return [S.useNet?t.netToPar:t.toPar, back(18), back(9), back(6), back(3), back(1)];
+  return [S.useNet?t.netToPar:t.toPar, back(NH), back(6), back(3), back(1)];
 }
 function cmpKey(a,b){ for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]-b[i]; return 0; }
 function computeCuts(){
@@ -285,7 +301,7 @@ function standings(uptoDay=ND-1){
     const t = playerTotal(p, elim?cd:uptoDay); t.cut = elim?cd:null; return t;
   });
   const k = r => r.holes===0 ? Infinity : (S.useNet ? r.netToPar : r.toPar);
-  const grp = r => r.cut===null ? -1 : -r.cut; // still in first, then latest cut, then earlier cuts
+  const grp = r => r.cut===null ? -ND : -r.cut; // still in first, then latest cut, then earlier cuts
   rows.sort((a,b)=> grp(a)-grp(b) || k(a)-k(b) || b.holes-a.holes || a.p-b.p);
   let lastK=null, lastPos=0, i=0;
   rows.forEach(r=>{ if(r.cut!==null){ r.pos=null; return; } i++; const kk=k(r); r.pos=(kk===lastK)?lastPos:i; lastK=kk; lastPos=r.pos; });
@@ -311,7 +327,7 @@ function render(){
   document.getElementById('title').textContent = S.name || 'Golf Tournament';
   const cd = currentDay();
   document.getElementById('subtitle').textContent =
-    `${NP} players · ${ND} rounds · ` + (cd<0 ? 'Not started' : `Day ${cd+1} in progress`) + ` · ${computeCuts().active.length} still in` + (S.useNet?' · Net scoring':' · Gross scoring');
+    `${NP} players · ${ND} rounds of ${NH} holes · ` + (cd<0 ? 'Not started' : `Day ${cd+1} in progress`) + ` · ${computeCuts().active.length} still in` + (S.useNet?' · Net scoring':' · Gross scoring');
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   const app = document.getElementById('app');
   const note = loading ? '<div class="notice">Loading shared scores…</div>'
@@ -372,11 +388,11 @@ function viewBoard(){
   S.days.forEach((dd,d)=>{
     const playing = S.players.filter((_,p)=>playsDay(p,d,C)).length;
     const rs = S.players.map((P,p)=>({P,p,r:roundInfo(d,p)})).filter(x=>x.r.done && playsDay(x.p,d,C));
-    if(!rs.length){ h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''}</div><div class="muted">${S.scores[d].some(s=>s.some(v=>v))?'In progress':'Not played yet'}</div></div>`; return; }
+    if(!rs.length){ h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''} ${dd.nine==='back'?'back 9':'front 9'}</div><div class="muted">${S.scores[d].some(s=>s.some(v=>v))?'In progress':'Not played yet'}</div></div>`; return; }
     const best = Math.min(...rs.map(x=>x.r.strokes));
     const win = rs.filter(x=>x.r.strokes===best).map(x=>esc(x.P.name)).join(', ');
     const avg = (sum(rs.map(x=>x.r.strokes))/rs.length).toFixed(1);
-    h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''}</div>
+    h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''} ${dd.nine==='back'?'back 9':'front 9'}</div>
         <div class="v">🏆 ${win} — ${best} (${fmtPar(best-sum(dd.pars))})</div>
         <div class="muted small">Field avg ${avg} · ${rs.length}/${playing} finished</div></div>`;
   });
@@ -432,25 +448,24 @@ function viewScores(){
       const done = dayDone(d,C);
       return `<button data-day="${d}" class="${d===day?'on':''}">Day ${d+1}${done?' ✓':''}</button>`;}).join('')}</div>
     <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">Day ${day+1} scorecard${D.course?' — '+esc(D.course):''}</h2>
+      <h2 style="margin:0">Day ${day+1} scorecard${D.course?' — '+esc(D.course):''} ${D.nine==='back'?'back 9':'front 9'}</h2>
       <span class="muted small">Par ${sum(pars)} · tap a box and type strokes; it auto-advances</span>
     </div></div>
     <div class="card"><div class="scroll"><table class="sc"><thead><tr><th class="l sticky">Hole</th>`;
-  for(let i=0;i<NH;i++){ h+=`<th>${i+1}</th>`; if(i===8) h+='<th>Out</th>'; }
-  h += `<th>In</th><th>Tot</th><th>±</th></tr>
+  for(let i=0;i<NH;i++) h+=`<th>${holeNo(day,i)}</th>`;
+  h += `<th>Tot</th><th>±</th></tr>
     <tr class="par"><td class="l sticky">Par</td>`;
-  for(let i=0;i<NH;i++){ h+=`<td>${pars[i]}</td>`; if(i===8) h+=`<td>${sum(pars.slice(0,9))}</td>`; }
-  h += `<td>${sum(pars.slice(9))}</td><td>${sum(pars)}</td><td></td></tr></thead><tbody>`;
+  for(let i=0;i<NH;i++) h+=`<td>${pars[i]}</td>`;
+  h += `<td>${sum(pars)}</td><td></td></tr></thead><tbody>`;
   S.players.forEach((P,p)=>{
     const r = roundInfo(day,p);
-    if(!playsDay(p,day,C)){ h += `<tr class="cutrow"><td class="l sticky lb-name">${esc(P.name)}</td><td colspan="${NH+4}" class="l small">Eliminated after Day ${lastDay(p,C)+1}</td></tr>`; return; }
+    if(!playsDay(p,day,C)){ h += `<tr class="cutrow"><td class="l sticky lb-name">${esc(P.name)}</td><td colspan="${NH+2}" class="l small">Eliminated after Day ${lastDay(p,C)+1}</td></tr>`; return; }
     h += `<tr><td class="l sticky lb-name">${esc(P.name)}</td>`;
     for(let i=0;i<NH;i++){
       const v = S.scores[day][p][i];
-      h += `<td><input class="h s-${scoreType(v,pars[i])}" inputmode="numeric" data-p="${p}" data-h="${i}" value="${v||''}" aria-label="${esc(P.name)} hole ${i+1}"></td>`;
-      if(i===8) h+=`<td class="tot" id="out-${p}">${r.out||''}</td>`;
+      h += `<td><input class="h s-${scoreType(v,pars[i])}" inputmode="numeric" data-p="${p}" data-h="${i}" value="${v||''}" aria-label="${esc(P.name)} hole ${holeNo(day,i)}"></td>`;
     }
-    h += `<td class="tot" id="in-${p}">${r.inn||''}</td><td class="tot" id="tot-${p}">${r.strokes||''}</td>
+    h += `<td class="tot" id="tot-${p}">${r.strokes||''}</td>
           <td class="tot ${parCls(r.toPar)}" id="tp-${p}">${r.holes?fmtPar(r.toPar):''}</td></tr>`;
   });
   h += `</tbody></table></div>
@@ -511,10 +526,11 @@ function viewSetup(){
   S.days.forEach((D,d)=>{
     h += `<div style="margin-bottom:14px"><div class="row" style="margin-bottom:6px"><b>Day ${d+1}</b>
       <input type="text" data-course="${d}" value="${esc(D.course)}" placeholder="Course name (optional)">
+      <select data-nine="${d}" aria-label="Day ${d+1} nine"><option value="front" ${D.nine!=='back'?'selected':''}>Front 9 (holes 1–9)</option><option value="back" ${D.nine==='back'?'selected':''}>Back 9 (holes 10–18)</option></select>
       <span class="muted small">Par ${sum(D.pars)}</span>
       ${d>0?`<button class="btn small" data-copypars="${d}">Same as Day ${d}</button>`:''}</div>
       <div class="scroll pars"><div class="row" style="flex-wrap:nowrap">${D.pars.map((v,i)=>
-        `<label class="small muted" style="text-align:center">${i+1}<br><input type="number" min="3" max="6" data-par="${d}:${i}" value="${v}"></label>`).join('')}</div></div></div>`;
+        `<label class="small muted" style="text-align:center">${holeNo(d,i)}<br><input type="number" min="3" max="6" data-par="${d}:${i}" value="${v}"></label>`).join('')}</div></div></div>`;
   });
   h += `</div><div class="card"><h2>Data</h2>
     ${mode==='shared'
@@ -526,8 +542,8 @@ function viewSetup(){
 }
 
 function updateTotals(p){
-  const r=roundInfo(day,p), g=id=>document.getElementById(id); if(!g('out-'+p)) return;
-  g('out-'+p).textContent=r.out||''; g('in-'+p).textContent=r.inn||''; g('tot-'+p).textContent=r.strokes||'';
+  const r=roundInfo(day,p), g=id=>document.getElementById(id); if(!g('tot-'+p)) return;
+  g('tot-'+p).textContent=r.strokes||'';
   const tp=g('tp-'+p); tp.textContent=r.holes?fmtPar(r.toPar):''; tp.className='tot '+parCls(r.toPar);
 }
 function refreshScoreInputs(){
@@ -582,7 +598,9 @@ function bind(){
   $$('[data-par]').forEach(i=>i.onchange=()=>{ const [d,h]=i.dataset.par.split(':').map(Number);
     S.days[d].pars[h]=Math.max(3,Math.min(6,+i.value||4)); save(); render(); });
   $$('[data-copypars]').forEach(b=>b.onclick=()=>{ const d=+b.dataset.copypars;
-    S.days[d].pars=[...S.days[d-1].pars]; S.days[d].course=S.days[d-1].course; save(); render(); toast('Copied'); });
+    S.days[d]={...S.days[d-1], pars:[...S.days[d-1].pars]}; save(); render(); toast('Copied'); });
+  $$('[data-nine]').forEach(sel=>sel.onchange=()=>{ const d=+sel.dataset.nine, D=S.days[d]; D.nine=sel.value;
+    if(/pebble/i.test(D.course)) D.pars=[...PEBBLE[D.nine]]; save(); render(); });
   $('#exportBtn')?.addEventListener('click',()=>{
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
@@ -591,7 +609,7 @@ function bind(){
   $('#importFile')?.addEventListener('change',e=>{
     const f=e.target.files[0]; if(!f) return;
     f.text().then(t=>{ const d=JSON.parse(t);
-      if(!d.players||!d.scores) throw 0; S=d; saveAll(); render(); toast('Backup imported');
+      if(!d.players||!d.scores) throw 0; S=normalize(d); saveAll(); render(); toast('Backup imported');
     }).catch(()=>toast('That file is not a valid backup'));
   });
   armed($('#demoBtn'),'Tap again: replaces everything', ()=>{ S=demo(); saveAll(); day=firstOpenDay(); render(); toast('Demo loaded'); });
@@ -602,10 +620,9 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ tab=b.dataset
 function demo(){
   const d=blank(); d.name='Demo Invitational';
   ['Alex','Sam','Jordan','Casey','Riley','Morgan','Taylor','Jamie'].forEach((n,i)=>{d.players[i]={name:n,hcp:[4,10,7,15,2,12,8,18][i]};});
-  d.days.forEach((D,i)=>D.course=['Pine Ridge','Pine Ridge','Lakeside','Lakeside'][i]);
   let seed=7; const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
   for(let day=0;day<3;day++) for(let p=0;p<NP;p++) for(let h=0;h<NH;h++){
-    if(day===2 && h>=11) continue;
+    if(day===2 && h>=5) continue;
     const skill=d.players[p].hcp/18, x=rnd();
     const diff = x<0.03?-2:x<0.15?-1:x<0.5-skill*0.2?0:x<0.85-skill*0.1?1:x<0.97?2:3;
     d.scores[day][p][h]=Math.max(1,d.days[day].pars[h]+diff);

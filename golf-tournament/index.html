@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golf Tournament Tracker</title>
+<style>
+:root{
+  --bg:#f4f6f2; --card:#ffffff; --ink:#18211a; --muted:#647066; --line:#dfe5dc;
+  --green:#1f6b3a; --green-2:#e5f1e8; --accent:#c79a2c;
+  --eagle:#f2c94c; --birdie:#e0473d; --par:transparent; --bogey:#4a7bd0; --dbl:#26355f;
+  --under:#c0392b; --over:#1d4f91;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1511; --card:#18201a; --ink:#e7ede8; --muted:#97a39a; --line:#2b362e;
+    --green:#4fb373; --green-2:#1d3124; --accent:#e0b84f;
+    --under:#ff7a6e; --over:#7fb0ff;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1511; --card:#18201a; --ink:#e7ede8; --muted:#97a39a; --line:#2b362e;
+  --green:#4fb373; --green-2:#1d3124; --accent:#e0b84f;
+  --under:#ff7a6e; --over:#7fb0ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--green);color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:20px;font-weight:700}
+header .sub{opacity:.85;font-size:13px}
+nav{display:flex;gap:4px;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;overflow-x:auto}
+nav button{border:0;background:none;color:var(--muted);padding:8px 12px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--green-2);color:var(--green)}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+button.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 12px;cursor:pointer}
+button.btn.primary{background:var(--green);border-color:var(--green);color:#fff}
+button.btn.danger{color:var(--under)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+td.l,th.l{text-align:left}
+.sticky{position:sticky;left:0;background:var(--card);z-index:1}
+.topar{font-weight:700}
+.under{color:var(--under)} .over{color:var(--over)} .even{color:var(--ink)}
+.pos{font-weight:700;width:36px}
+.mv{font-size:11px;font-weight:700}
+.mv.up{color:#2e9e57} .mv.dn{color:var(--under)}
+.leader td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.lb-name{font-weight:600}
+.pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--green-2);color:var(--green);font-weight:700;margin-left:6px}
+/* scorecard */
+.sc td{padding:3px}
+.sc input.h{width:38px;text-align:center;padding:6px 0;border-radius:6px}
+.sc input.h.s-eagle{background:var(--eagle);color:#222;border-color:var(--eagle)}
+.sc input.h.s-birdie{border:2px solid var(--birdie);border-radius:50%}
+.sc input.h.s-bogey{border:2px solid var(--bogey)}
+.sc input.h.s-dbl{border:2px solid var(--dbl);background:color-mix(in srgb,var(--dbl) 15%,transparent)}
+.sc .tot{font-weight:700;min-width:38px}
+.sc tr.par td{color:var(--muted);font-size:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend span i{display:inline-block;width:14px;height:14px;vertical-align:-3px;margin-right:4px;border-radius:3px}
+.daytabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.daytabs button{font:inherit;font-weight:600;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.daytabs button.on{background:var(--green);border-color:var(--green);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat h3{margin:0 0 6px;font-size:15px}
+.stat .big{font-size:22px;font-weight:700}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);margin:8px 0 4px}
+.bar div{height:100%}
+.kv{display:flex;justify-content:space-between;font-size:13px}
+.awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.award{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.award .t{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.award .v{font-weight:700}
+.setup-players{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.setup-players .row input[type=text]{flex:1;min-width:0}
+.setup-players input[type=number]{width:70px}
+.pars input{width:42px;text-align:center;padding:5px 0}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+@media (max-width:600px){ main{padding:12px} .card{padding:12px} }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Golf Tournament</h1>
+  <div class="sub" id="subtitle"></div>
+</header>
+<nav id="nav">
+  <button data-tab="board" class="on">Leaderboard</button>
+  <button data-tab="scores">Enter Scores</button>
+  <button data-tab="stats">Player Stats</button>
+  <button data-tab="setup">Setup</button>
+</nav>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+const NP = 8, ND = 4, NH = 18;
+const KEY = 'golf-tournament-v1';
+const DEFAULT_PARS = [4,4,3,5,4,4,3,4,5, 4,3,4,5,4,4,3,5,4]; // par 72
+
+function blank(){
+  return {
+    name: 'Golf Tournament',
+    players: Array.from({length:NP},(_,i)=>({name:'Player '+(i+1), hcp:0})),
+    days: Array.from({length:ND},(_,i)=>({course:'', pars:[...DEFAULT_PARS]})),
+    scores: Array.from({length:ND},()=>Array.from({length:NP},()=>Array(NH).fill(null))),
+    useNet: false
+  };
+}
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch(e){ S = blank(); }
+let tab = 'board', day = firstOpenDay();
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),1600); }
+const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sum = a => a.reduce((x,y)=>x+y,0);
+function fmtPar(n){ if(n===null||n===undefined) return '–'; return n===0?'E':(n>0?'+'+n:''+n); }
+function parCls(n){ return n<0?'under':n>0?'over':'even'; }
+
+/* ---------- calculations ---------- */
+function roundInfo(d,p){
+  const sc = S.scores[d][p], pars = S.days[d].pars;
+  let strokes=0, par=0, holes=0;
+  sc.forEach((v,h)=>{ if(v){ strokes+=v; par+=pars[h]; holes++; } });
+  return {strokes, toPar: strokes-par, holes, done: holes===NH,
+          out: sum(sc.slice(0,9).map(v=>v||0)), inn: sum(sc.slice(9).map(v=>v||0))};
+}
+function playerTotal(p, uptoDay=ND-1){
+  let strokes=0,toPar=0,holes=0,rounds=[],net=0;
+  for(let d=0; d<=uptoDay; d++){
+    const r = roundInfo(d,p);
+    rounds.push(r);
+    strokes+=r.strokes; toPar+=r.toPar; holes+=r.holes;
+  }
+  const hcp = +S.players[p].hcp||0;
+  const netToPar = toPar - Math.round(hcp*holes/NH);
+  return {p, strokes, toPar, netToPar, holes, rounds};
+}
+function standings(uptoDay=ND-1){
+  const rows = S.players.map((_,p)=>playerTotal(p,uptoDay));
+  const k = r => r.holes===0 ? Infinity : (S.useNet ? r.netToPar : r.toPar);
+  rows.sort((a,b)=> k(a)-k(b) || b.holes-a.holes || a.p-b.p);
+  let lastK=null, lastPos=0;
+  rows.forEach((r,i)=>{ const kk=k(r); r.pos = (kk===lastK)? lastPos : i+1; r.tied=false; lastK=kk; lastPos=r.pos; });
+  const counts={}; rows.forEach(r=>counts[r.pos]=(counts[r.pos]||0)+1);
+  rows.forEach(r=>r.tied=counts[r.pos]>1 && r.holes>0);
+  return rows;
+}
+function currentDay(){ // latest day with any score
+  let cd=-1; for(let d=0;d<ND;d++) if(S.scores[d].some(s=>s.some(v=>v))) cd=d; return cd;
+}
+function firstOpenDay(){
+  if(!S) return 0;
+  for(let d=0;d<ND;d++) if(S.scores[d].some(s=>s.some(v=>!v))) return d;
+  return ND-1;
+}
+function scoreType(v,par){ if(!v) return ''; const d=v-par; return d<=-2?'eagle':d===-1?'birdie':d===0?'par':d===1?'bogey':'dbl'; }
+
+/* ---------- views ---------- */
+function render(){
+  document.getElementById('title').textContent = S.name || 'Golf Tournament';
+  const cd = currentDay();
+  document.getElementById('subtitle').textContent =
+    `${NP} players · ${ND} rounds · ` + (cd<0 ? 'Not started' : `Day ${cd+1} in progress`) + (S.useNet?' · Net scoring':' · Gross scoring');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
+  const app = document.getElementById('app');
+  app.innerHTML = ({board:viewBoard, scores:viewScores, stats:viewStats, setup:viewSetup})[tab]();
+  bind();
+}
+
+function viewBoard(){
+  const cd = currentDay();
+  const now = standings();
+  const prev = cd>0 ? standings(cd-1) : null;
+  const prevPos = {}; if(prev) prev.forEach(r=>prevPos[r.p]=r.pos);
+  let h = `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <h2 style="margin:0">Leaderboard</h2>
+    <label class="small row" style="gap:6px"><input type="checkbox" id="netToggle" ${S.useNet?'checked':''}> Use handicaps (net)</label></div>
+    <div class="scroll"><table><thead><tr>
+      <th>Pos</th><th class="l">Player</th><th>${S.useNet?'Net':'To Par'}</th><th>Thru</th>
+      ${S.days.map((_,d)=>`<th>R${d+1}</th>`).join('')}<th>Total</th>${S.useNet?'<th>Gross</th>':''}
+    </tr></thead><tbody>`;
+  now.forEach((r,i)=>{
+    const P = S.players[r.p];
+    const score = S.useNet ? r.netToPar : r.toPar;
+    let mv='';
+    if(prev && r.holes>0 && prevPos[r.p]){
+      const d = prevPos[r.p]-r.pos;
+      mv = d>0?`<span class="mv up">▲${d}</span>`:d<0?`<span class="mv dn">▼${-d}</span>`:'';
+    }
+    const live = cd>=0 ? S.scores[cd][r.p].filter(v=>v).length : 0;
+    const thru = r.holes===0 ? '–' : (live===NH || live===0 ? (live===NH?'F':'–') : live);
+    h += `<tr class="${r.pos===1&&r.holes>0?'leader':''}">
+      <td class="pos">${r.holes?((r.tied?'T':'')+r.pos):'–'} ${mv}</td>
+      <td class="l lb-name">${esc(P.name)}${P.hcp?`<span class="muted small"> (${P.hcp})</span>`:''}</td>
+      <td class="topar ${r.holes?parCls(score):''}">${r.holes?fmtPar(score):'–'}</td>
+      <td>${thru}</td>
+      ${r.rounds.map(rd=>`<td>${rd.holes? (rd.done? rd.strokes : `<span class="muted">${fmtPar(rd.toPar)}*</span>`) :'–'}</td>`).join('')}
+      <td><b>${r.strokes||'–'}</b></td>${S.useNet?`<td class="${parCls(r.toPar)}">${r.holes?fmtPar(r.toPar):'–'}</td>`:''}
+    </tr>`;
+  });
+  h += `</tbody></table></div>
+    <p class="muted small" style="margin:8px 0 0">* round in progress (shown as to-par). ▲▼ = movement since end of previous day. ${S.useNet?'Net = gross to-par minus handicap (prorated by holes played).':''}</p></div>`;
+
+  // Daily results
+  h += `<div class="card"><h2>Daily Results</h2><div class="awards">`;
+  S.days.forEach((dd,d)=>{
+    const rs = S.players.map((P,p)=>({P,r:roundInfo(d,p)})).filter(x=>x.r.done);
+    if(!rs.length){ h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''}</div><div class="muted">${S.scores[d].some(s=>s.some(v=>v))?'In progress':'Not played yet'}</div></div>`; return; }
+    const best = Math.min(...rs.map(x=>x.r.strokes));
+    const win = rs.filter(x=>x.r.strokes===best).map(x=>esc(x.P.name)).join(', ');
+    const avg = (sum(rs.map(x=>x.r.strokes))/rs.length).toFixed(1);
+    h+=`<div class="award"><div class="t">Day ${d+1}${dd.course?' · '+esc(dd.course):''}</div>
+        <div class="v">🏆 ${win} — ${best} (${fmtPar(best-sum(dd.pars))})</div>
+        <div class="muted small">Field avg ${avg} · ${rs.length}/${NP} finished</div></div>`;
+  });
+  h += `</div></div>`;
+  h += awardsCard();
+  return h;
+}
+
+function collectStats(p){
+  const c={eagle:0,birdie:0,par:0,bogey:0,dbl:0}, rounds=[]; let holes=0,strokes=0;
+  const byPar={3:[0,0],4:[0,0],5:[0,0]};
+  let streak=0,bestStreak=0;
+  for(let d=0;d<ND;d++){
+    const r=roundInfo(d,p); if(r.done) rounds.push({d,strokes:r.strokes,toPar:r.toPar});
+    S.scores[d][p].forEach((v,h)=>{ if(!v) return; const par=S.days[d].pars[h];
+      c[scoreType(v,par)]++; holes++; strokes+=v;
+      if(byPar[par]){byPar[par][0]+=v;byPar[par][1]++;}
+      if(v<=par){streak++; bestStreak=Math.max(bestStreak,streak);} else streak=0;
+    });
+  }
+  return {c,rounds,holes,strokes,byPar,bestStreak};
+}
+
+function awardsCard(){
+  const all = S.players.map((P,p)=>({P,s:collectStats(p)})).filter(x=>x.s.holes);
+  if(!all.length) return '';
+  const top = (f,lowIsGood=false)=>{
+    const vals = all.map(x=>({x,v:f(x.s)})).filter(o=>o.v!==null && o.v!==undefined);
+    if(!vals.length) return null;
+    const best = lowIsGood? Math.min(...vals.map(o=>o.v)) : Math.max(...vals.map(o=>o.v));
+    if(!lowIsGood && best===0) return null;
+    return {names: vals.filter(o=>o.v===best).map(o=>esc(o.x.P.name)).join(', '), v:best};
+  };
+  const items = [
+    ['Low round', top(s=>s.rounds.length?Math.min(...s.rounds.map(r=>r.strokes)):null,true), v=>v+' strokes'],
+    ['Most birdies or better', top(s=>s.c.birdie+s.c.eagle), v=>v],
+    ['Most eagles', top(s=>s.c.eagle), v=>v],
+    ['Most pars', top(s=>s.c.par), v=>v],
+    ['Longest par-or-better streak', top(s=>s.bestStreak), v=>v+' holes'],
+    ['Best par-3 avg', top(s=>s.byPar[3][1]?+(s.byPar[3][0]/s.byPar[3][1]).toFixed(2):null,true), v=>v],
+    ['Best par-5 avg', top(s=>s.byPar[5][1]?+(s.byPar[5][0]/s.byPar[5][1]).toFixed(2):null,true), v=>v],
+    ['Most doubles+ (ouch)', top(s=>s.c.dbl), v=>v],
+  ].filter(i=>i[1]);
+  return `<div class="card"><h2>Tournament Awards</h2><div class="awards">${items.map(([t,r,f])=>
+    `<div class="award"><div class="t">${t}</div><div class="v">${r.names}</div><div class="muted small">${f(r.v)}</div></div>`).join('')}</div></div>`;
+}
+
+function viewScores(){
+  const D = S.days[day], pars = D.pars;
+  let h = `<div class="card"><div class="daytabs">${S.days.map((dd,d)=>{
+      const done = S.scores[d].every(s=>s.every(v=>v));
+      return `<button data-day="${d}" class="${d===day?'on':''}">Day ${d+1}${done?' ✓':''}</button>`;}).join('')}</div>
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Day ${day+1} scorecard${D.course?' — '+esc(D.course):''}</h2>
+      <span class="muted small">Par ${sum(pars)} · tap a box and type strokes; it auto-advances</span>
+    </div></div>
+    <div class="card"><div class="scroll"><table class="sc"><thead><tr><th class="l sticky">Hole</th>`;
+  for(let i=0;i<NH;i++){ h+=`<th>${i+1}</th>`; if(i===8) h+='<th>Out</th>'; }
+  h += `<th>In</th><th>Tot</th><th>±</th></tr>
+    <tr class="par"><td class="l sticky">Par</td>`;
+  for(let i=0;i<NH;i++){ h+=`<td>${pars[i]}</td>`; if(i===8) h+=`<td>${sum(pars.slice(0,9))}</td>`; }
+  h += `<td>${sum(pars.slice(9))}</td><td>${sum(pars)}</td><td></td></tr></thead><tbody>`;
+  S.players.forEach((P,p)=>{
+    const r = roundInfo(day,p);
+    h += `<tr><td class="l sticky lb-name">${esc(P.name)}</td>`;
+    for(let i=0;i<NH;i++){
+      const v = S.scores[day][p][i];
+      h += `<td><input class="h s-${scoreType(v,pars[i])}" inputmode="numeric" data-p="${p}" data-h="${i}" value="${v||''}" aria-label="${esc(P.name)} hole ${i+1}"></td>`;
+      if(i===8) h+=`<td class="tot" id="out-${p}">${r.out||''}</td>`;
+    }
+    h += `<td class="tot" id="in-${p}">${r.inn||''}</td><td class="tot" id="tot-${p}">${r.strokes||''}</td>
+          <td class="tot ${parCls(r.toPar)}" id="tp-${p}">${r.holes?fmtPar(r.toPar):''}</td></tr>`;
+  });
+  h += `</tbody></table></div>
+    <div class="legend"><span><i style="background:var(--eagle)"></i>Eagle or better</span>
+      <span><i style="border:2px solid var(--birdie);border-radius:50%"></i>Birdie</span>
+      <span><i style="border:1px solid var(--line)"></i>Par</span>
+      <span><i style="border:2px solid var(--bogey)"></i>Bogey</span>
+      <span><i style="border:2px solid var(--dbl);background:color-mix(in srgb,var(--dbl) 15%,transparent)"></i>Double+</span></div>
+    <div class="row" style="margin-top:12px"><button class="btn danger" id="clearDay">Clear Day ${day+1} scores</button></div></div>`;
+  return h;
+}
+
+function viewStats(){
+  const st = standings();
+  let h = `<div class="card"><h2>Player Stats</h2><div class="grid">`;
+  st.forEach(row=>{
+    const P=S.players[row.p], s=collectStats(row.p), c=s.c, n=s.holes||1;
+    const avg = s.rounds.length ? (sum(s.rounds.map(r=>r.strokes))/s.rounds.length).toFixed(1) : '–';
+    const best = s.rounds.length ? Math.min(...s.rounds.map(r=>r.strokes)) : '–';
+    const pa = k => s.byPar[k][1] ? (s.byPar[k][0]/s.byPar[k][1]).toFixed(2) : '–';
+    h += `<div class="stat">
+      <div class="row" style="justify-content:space-between"><h3>${esc(P.name)}</h3>
+        <span class="topar ${row.holes?parCls(row.toPar):''}">${row.holes?fmtPar(row.toPar):'–'}</span></div>
+      <div class="muted small">Position ${row.holes?((row.tied?'T':'')+row.pos):'–'} · ${s.holes} holes played${P.hcp?` · Hcp ${P.hcp}`:''}</div>
+      <div class="bar" title="Scoring mix">
+        <div style="width:${c.eagle/n*100}%;background:var(--eagle)"></div>
+        <div style="width:${c.birdie/n*100}%;background:var(--birdie)"></div>
+        <div style="width:${c.par/n*100}%;background:#3aa65f"></div>
+        <div style="width:${c.bogey/n*100}%;background:var(--bogey)"></div>
+        <div style="width:${c.dbl/n*100}%;background:var(--dbl)"></div>
+      </div>
+      <div class="kv"><span>Eagles+</span><b>${c.eagle}</b></div>
+      <div class="kv"><span>Birdies</span><b>${c.birdie}</b></div>
+      <div class="kv"><span>Pars</span><b>${c.par}</b></div>
+      <div class="kv"><span>Bogeys</span><b>${c.bogey}</b></div>
+      <div class="kv"><span>Double+</span><b>${c.dbl}</b></div>
+      <hr style="border:0;border-top:1px solid var(--line)">
+      <div class="kv"><span>Rounds</span><b>${s.rounds.map(r=>r.strokes).join(' · ')||'–'}</b></div>
+      <div class="kv"><span>Best / Avg round</span><b>${best} / ${avg}</b></div>
+      <div class="kv"><span>Par 3 / 4 / 5 avg</span><b>${pa(3)} / ${pa(4)} / ${pa(5)}</b></div>
+      <div class="kv"><span>Best par-or-better streak</span><b>${s.bestStreak}</b></div>
+    </div>`;
+  });
+  return h + `</div></div>`;
+}
+
+function viewSetup(){
+  let h = `<div class="card"><h2>Tournament</h2>
+    <input type="text" id="tname" value="${esc(S.name)}" style="width:100%;max-width:420px"></div>
+    <div class="card"><h2>Players &amp; handicaps</h2><div class="setup-players">`;
+  S.players.forEach((P,p)=>{
+    h += `<div class="row"><span class="muted" style="width:18px">${p+1}</span>
+      <input type="text" data-pname="${p}" value="${esc(P.name)}">
+      <input type="number" data-phcp="${p}" value="${P.hcp}" min="-10" max="54" title="Handicap"></div>`;
+  });
+  h += `</div><p class="muted small">Handicap is used only when "Use handicaps (net)" is ticked on the leaderboard.</p></div>
+    <div class="card"><h2>Courses &amp; pars</h2>`;
+  S.days.forEach((D,d)=>{
+    h += `<div style="margin-bottom:14px"><div class="row" style="margin-bottom:6px"><b>Day ${d+1}</b>
+      <input type="text" data-course="${d}" value="${esc(D.course)}" placeholder="Course name (optional)">
+      <span class="muted small">Par ${sum(D.pars)}</span>
+      ${d>0?`<button class="btn small" data-copypars="${d}">Same as Day ${d}</button>`:''}</div>
+      <div class="scroll pars"><div class="row" style="flex-wrap:nowrap">${D.pars.map((v,i)=>
+        `<label class="small muted" style="text-align:center">${i+1}<br><input type="number" min="3" max="6" data-par="${d}:${i}" value="${v}"></label>`).join('')}</div></div></div>`;
+  });
+  h += `</div><div class="card"><h2>Data</h2>
+    <p class="muted small">Scores are saved automatically in this browser. Export a backup file to share it or move it to another device.</p>
+    <div class="row"><button class="btn primary" id="exportBtn">Export backup</button>
+    <label class="btn">Import backup<input type="file" id="importFile" accept=".json" hidden></label>
+    <button class="btn" id="demoBtn">Load demo data</button>
+    <button class="btn danger" id="resetBtn">Reset everything</button></div></div>`;
+  return h;
+}
+
+/* ---------- events ---------- */
+function bind(){
+  const $ = s=>document.querySelector(s), $$ = s=>document.querySelectorAll(s);
+  $('#netToggle')?.addEventListener('change', e=>{ S.useNet=e.target.checked; save(); render(); });
+  $$('[data-day]').forEach(b=>b.onclick=()=>{ day=+b.dataset.day; render(); });
+  $$('.sc input.h').forEach(inp=>{
+    inp.addEventListener('focus',()=>inp.select());
+    inp.addEventListener('input',()=>{
+      const p=+inp.dataset.p, h=+inp.dataset.h;
+      const raw = inp.value.replace(/\D/g,'').slice(0,2);
+      const v = raw ? Math.max(1, Math.min(15, +raw)) : null;
+      S.scores[day][p][h] = v; save();
+      inp.className = 'h s-'+scoreType(v,S.days[day].pars[h]);
+      const r = roundInfo(day,p);
+      $('#out-'+p).textContent=r.out||''; $('#in-'+p).textContent=r.inn||''; $('#tot-'+p).textContent=r.strokes||'';
+      const tp=$('#tp-'+p); tp.textContent=r.holes?fmtPar(r.toPar):''; tp.className='tot '+parCls(r.toPar);
+      // auto-advance: single digit (except "1" which could be 10+) moves to next hole
+      if(raw && (raw.length===2 || raw!=='1')){
+        const next = document.querySelector(`.sc input[data-p="${p}"][data-h="${h+1}"]`);
+        next?.focus();
+      }
+    });
+  });
+  $('#clearDay')?.addEventListener('click',()=>{
+    if(confirm(`Clear all Day ${day+1} scores?`)){ S.scores[day]=S.players.map(()=>Array(NH).fill(null)); save(); render(); }
+  });
+  // setup
+  $('#tname')?.addEventListener('input',e=>{ S.name=e.target.value; save(); document.getElementById('title').textContent=S.name||'Golf Tournament'; });
+  $$('[data-pname]').forEach(i=>i.oninput=()=>{ S.players[+i.dataset.pname].name=i.value||('Player '+(+i.dataset.pname+1)); save(); });
+  $$('[data-phcp]').forEach(i=>i.oninput=()=>{ S.players[+i.dataset.phcp].hcp=+i.value||0; save(); });
+  $$('[data-course]').forEach(i=>i.oninput=()=>{ S.days[+i.dataset.course].course=i.value; save(); });
+  $$('[data-par]').forEach(i=>i.onchange=()=>{ const [d,h]=i.dataset.par.split(':').map(Number);
+    S.days[d].pars[h]=Math.max(3,Math.min(6,+i.value||4)); save(); render(); });
+  $$('[data-copypars]').forEach(b=>b.onclick=()=>{ const d=+b.dataset.copypars;
+    S.days[d].pars=[...S.days[d-1].pars]; S.days[d].course=S.days[d-1].course; save(); render(); toast('Copied'); });
+  $('#exportBtn')?.addEventListener('click',()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
+    a.download=(S.name||'golf').replace(/\W+/g,'-').toLowerCase()+'-backup.json'; a.click();
+  });
+  $('#importFile')?.addEventListener('change',e=>{
+    const f=e.target.files[0]; if(!f) return;
+    f.text().then(t=>{ const d=JSON.parse(t);
+      if(!d.players||!d.scores) throw 0; S=d; save(); render(); toast('Backup imported');
+    }).catch(()=>alert('That file is not a valid backup.'));
+  });
+  $('#demoBtn')?.addEventListener('click',()=>{ if(confirm('Replace current data with demo scores?')){ S=demo(); save(); day=firstOpenDay(); render(); }});
+  $('#resetBtn')?.addEventListener('click',()=>{ if(confirm('Erase all players, courses and scores?')){ S=blank(); save(); day=0; render(); }});
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ tab=b.dataset.tab; if(tab==='scores') day=Math.min(day,ND-1); render(); window.scrollTo(0,0); });
+
+function demo(){
+  const d=blank(); d.name='Demo Invitational';
+  ['Alex','Sam','Jordan','Casey','Riley','Morgan','Taylor','Jamie'].forEach((n,i)=>{d.players[i]={name:n,hcp:[4,10,7,15,2,12,8,18][i]};});
+  d.days.forEach((D,i)=>D.course=['Pine Ridge','Pine Ridge','Lakeside','Lakeside'][i]);
+  let seed=7; const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+  for(let day=0;day<3;day++) for(let p=0;p<NP;p++) for(let h=0;h<NH;h++){
+    if(day===2 && h>=11) continue;
+    const skill=d.players[p].hcp/18, x=rnd();
+    const diff = x<0.03?-2:x<0.15?-1:x<0.5-skill*0.2?0:x<0.85-skill*0.1?1:x<0.97?2:3;
+    d.scores[day][p][h]=Math.max(1,d.days[day].pars[h]+diff);
+  }
+  return d;
+}
+render();
+</script>
+</body>
+</html>

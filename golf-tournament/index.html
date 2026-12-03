@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
 <title>Golf Tournament Tracker</title>
 <style>
 :root{
@@ -25,13 +26,16 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{background:var(--green);color:#fff;padding:14px 16px}
+header{background:var(--green);color:#fff;padding:14px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.chip{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.18);white-space:nowrap}
+.chip.live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#7dff9f;margin-right:6px;vertical-align:1px}
+.notice{background:var(--green-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:16px;font-size:14px}
 header h1{margin:0;font-size:20px;font-weight:700}
 header .sub{opacity:.85;font-size:13px}
 nav{display:flex;gap:4px;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;overflow-x:auto}
 nav button{border:0;background:none;color:var(--muted);padding:8px 12px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
 nav button.on{background:var(--green-2);color:var(--green)}
-main{max-width:1100px;margin:0 auto;padding:16px}
+main{max-width:1100px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 16px max(16px,env(safe-area-inset-left,0px))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .card h2{margin:0 0 12px;font-size:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -91,8 +95,9 @@ td.l,th.l{text-align:left}
 </head>
 <body>
 <header>
-  <h1 id="title">Golf Tournament</h1>
-  <div class="sub" id="subtitle"></div>
+  <div><h1 id="title">Golf Tournament</h1>
+  <div class="sub" id="subtitle"></div></div>
+  <span class="chip" id="mode">Saved on this device</span>
 </header>
 <nav id="nav">
   <button data-tab="board" class="on">Leaderboard</button>
@@ -120,7 +125,84 @@ function blank(){
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch(e){ S = blank(); }
 let tab = 'board', day = firstOpenDay();
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+/* ---------- storage: shared db when published, else this browser ---------- */
+let mode='local', DB=null, canWrite=true, loading=false, pendingRender=false;
+const cardKey=(d,p)=>`d${d}-p${p}`;
+const timers={}, chains={}, dirty={};
+function saveLocal(){ if(mode==='local'){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} } }
+function save(){ saveLocal(); if(mode==='shared') queue('config', ()=>DB.doc('tournament/config').set(configBody()), 500); }
+function saveCard(d,p){ saveLocal(); if(mode==='shared'){ const k=cardKey(d,p); queue(k, ()=>DB.doc('cards/'+k).set({s:S.scores[d][p].map(v=>v||null)}), 350); } }
+function configBody(){ return {name:S.name, players:S.players, days:S.days, useNet:!!S.useNet}; }
+function queue(k, fn, wait){
+  if(!canWrite){ toast('You have view-only access'); return; }
+  dirty[k]=true; clearTimeout(timers[k]);
+  timers[k]=setTimeout(()=>{
+    chains[k]=(chains[k]||Promise.resolve()).then(fn).then(()=>{ dirty[k]=false; }, e=>{
+      dirty[k]=false;
+      if(e&&e.code==='invalid_argument'){ canWrite=false; setMode(); toast('View-only: ask the organiser for Contributor access'); }
+      else if(e&&e.code==='quota_exceeded') toast('Storage is full');
+      else toast('Could not save, check your connection');
+    });
+  }, wait);
+}
+function saveAll(){ save(); for(let d=0;d<ND;d++) for(let p=0;p<NP;p++) saveCard(d,p); }
+function setMode(){
+  const m=document.getElementById('mode');
+  if(mode==='local'){ m.textContent='Saved on this device'; m.className='chip'; }
+  else if(!canWrite){ m.textContent='View only'; m.className='chip'; }
+  else { m.textContent='Live · shared'; m.className='chip live'; }
+}
+function softRender(){
+  const a=document.activeElement, app=document.getElementById('app');
+  if(tab==='scores'){ refreshScoreInputs(); return; }
+  if(a && a.tagName==='INPUT' && app.contains(a)){ pendingRender=true; return; }
+  render();
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{
+  const a=document.activeElement;
+  if(pendingRender && !(a && a.tagName==='INPUT')){ pendingRender=false; render(); }
+},50));
+const okNum=v=>Number.isFinite(v)?v:null;
+async function initShared(){
+  if(!window.claude || !window.claude.use) return;
+  let d=null; try{ d=await window.claude.use('db'); }catch(e){}
+  if(!d) return;
+  DB=d; mode='shared'; S=blank(); loading=true;
+  try{ const u=await window.claude.use('user'); if(u && (await u.can('data.write'))===false) canWrite=false; }catch(e){}
+  setMode(); render();
+  const timer=setTimeout(()=>{ if(loading){ loading=false; toast('Shared scores not reachable yet'); render(); } },10000);
+  const done=snap=>{ if(!snap.metadata.fromCache && loading){ loading=false; clearTimeout(timer); render(); } };
+  DB.doc('tournament/config').onSnapshot(snap=>{
+    const c=snap.exists?snap.data():null;
+    if(c && !dirty.config){
+      if(typeof c.name==='string') S.name=c.name;
+      if(Array.isArray(c.players)) c.players.slice(0,NP).forEach((P,i)=>{ S.players[i]={name:String(P&&P.name||'Player '+(i+1)), hcp:okNum(+(P&&P.hcp))||0}; });
+      if(Array.isArray(c.days)) c.days.slice(0,ND).forEach((D,i)=>{ S.days[i]={course:String(D&&D.course||''),
+        pars:(Array.isArray(D&&D.pars)&&D.pars.length===NH)?D.pars.map(v=>Math.max(3,Math.min(6,+v||4))):[...DEFAULT_PARS]}; });
+      S.useNet=!!c.useNet;
+    }
+    done(snap); softRender();
+  }, ()=>{ loading=false; render(); });
+  DB.collection('cards').onSnapshot(snap=>{
+    snap.docs.forEach(doc=>{
+      const m=/^d(\d)-p(\d)$/.exec(doc.id); if(!m) return;
+      const dd=+m[1], pp=+m[2]; if(dd>=ND||pp>=NP||dirty[doc.id]) return;
+      const s=doc.data().s;
+      if(Array.isArray(s)) S.scores[dd][pp]=Array.from({length:NH},(_,h)=>{ const v=+s[h]; return v>=1&&v<=15?Math.round(v):null; });
+    });
+    done(snap); softRender();
+  }, ()=>{ loading=false; render(); });
+}
+/* two-tap confirm (dialogs are blocked inside the published page) */
+function armed(btn, label, fn){
+  if(!btn) return;
+  const orig=btn.textContent;
+  btn.addEventListener('click',()=>{
+    if(btn.dataset.armed){ delete btn.dataset.armed; btn.textContent=orig; fn(); return; }
+    btn.dataset.armed='1'; btn.textContent=label;
+    setTimeout(()=>{ if(btn.isConnected && btn.dataset.armed){ delete btn.dataset.armed; btn.textContent=orig; } },4000);
+  });
+}
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'),1600); }
 const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sum = a => a.reduce((x,y)=>x+y,0);
@@ -174,7 +256,9 @@ function render(){
     `${NP} players · ${ND} rounds · ` + (cd<0 ? 'Not started' : `Day ${cd+1} in progress`) + (S.useNet?' · Net scoring':' · Gross scoring');
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   const app = document.getElementById('app');
-  app.innerHTML = ({board:viewBoard, scores:viewScores, stats:viewStats, setup:viewSetup})[tab]();
+  const note = loading ? '<div class="notice">Loading shared scores…</div>'
+    : (mode==='shared' && !canWrite) ? '<div class="notice">You can view the live leaderboard. Ask the organiser for Contributor access to enter scores.</div>' : '';
+  app.innerHTML = note + ({board:viewBoard, scores:viewScores, stats:viewStats, setup:viewSetup})[tab]();
   bind();
 }
 
@@ -358,12 +442,29 @@ function viewSetup(){
         `<label class="small muted" style="text-align:center">${i+1}<br><input type="number" min="3" max="6" data-par="${d}:${i}" value="${v}"></label>`).join('')}</div></div></div>`;
   });
   h += `</div><div class="card"><h2>Data</h2>
-    <p class="muted small">Scores are saved automatically in this browser. Export a backup file to share it or move it to another device.</p>
-    <div class="row"><button class="btn primary" id="exportBtn">Export backup</button>
-    <label class="btn">Import backup<input type="file" id="importFile" accept=".json" hidden></label>
+    ${mode==='shared'
+      ? '<p class="muted small">Everything saves automatically and is shared live: anyone with the link sees the same leaderboard, and anyone with Contributor access can enter scores.</p><div class="row">'
+      : '<p class="muted small">Scores are saved automatically in this browser. Export a backup file to share it or move it to another device.</p><div class="row"><button class="btn primary" id="exportBtn">Export backup</button><label class="btn">Import backup<input type="file" id="importFile" accept=".json" hidden></label>'}
     <button class="btn" id="demoBtn">Load demo data</button>
     <button class="btn danger" id="resetBtn">Reset everything</button></div></div>`;
   return h;
+}
+
+function updateTotals(p){
+  const r=roundInfo(day,p), g=id=>document.getElementById(id); if(!g('out-'+p)) return;
+  g('out-'+p).textContent=r.out||''; g('in-'+p).textContent=r.inn||''; g('tot-'+p).textContent=r.strokes||'';
+  const tp=g('tp-'+p); tp.textContent=r.holes?fmtPar(r.toPar):''; tp.className='tot '+parCls(r.toPar);
+}
+function refreshScoreInputs(){
+  document.querySelectorAll('.sc input.h').forEach(inp=>{
+    if(inp===document.activeElement) return;
+    const p=+inp.dataset.p, h=+inp.dataset.h, v=S.scores[day][p][h];
+    if(inp.value!==String(v||'')) inp.value=v||'';
+    inp.className='h s-'+scoreType(v,S.days[day].pars[h]);
+  });
+  S.players.forEach((_,p)=>updateTotals(p));
+  document.querySelectorAll('[data-day]').forEach(b=>{ const d=+b.dataset.day;
+    b.textContent='Day '+(d+1)+(S.scores[d].every(s=>s.every(v=>v))?' ✓':''); });
 }
 
 /* ---------- events ---------- */
@@ -377,11 +478,9 @@ function bind(){
       const p=+inp.dataset.p, h=+inp.dataset.h;
       const raw = inp.value.replace(/\D/g,'').slice(0,2);
       const v = raw ? Math.max(1, Math.min(15, +raw)) : null;
-      S.scores[day][p][h] = v; save();
+      S.scores[day][p][h] = v; saveCard(day,p);
       inp.className = 'h s-'+scoreType(v,S.days[day].pars[h]);
-      const r = roundInfo(day,p);
-      $('#out-'+p).textContent=r.out||''; $('#in-'+p).textContent=r.inn||''; $('#tot-'+p).textContent=r.strokes||'';
-      const tp=$('#tp-'+p); tp.textContent=r.holes?fmtPar(r.toPar):''; tp.className='tot '+parCls(r.toPar);
+      updateTotals(p);
       // auto-advance: single digit (except "1" which could be 10+) moves to next hole
       if(raw && (raw.length===2 || raw!=='1')){
         const next = document.querySelector(`.sc input[data-p="${p}"][data-h="${h+1}"]`);
@@ -389,9 +488,7 @@ function bind(){
       }
     });
   });
-  $('#clearDay')?.addEventListener('click',()=>{
-    if(confirm(`Clear all Day ${day+1} scores?`)){ S.scores[day]=S.players.map(()=>Array(NH).fill(null)); save(); render(); }
-  });
+  armed($('#clearDay'),'Tap again to clear', ()=>{ S.scores[day]=S.players.map(()=>Array(NH).fill(null)); S.players.forEach((_,p)=>saveCard(day,p)); render(); });
   // setup
   $('#tname')?.addEventListener('input',e=>{ S.name=e.target.value; save(); document.getElementById('title').textContent=S.name||'Golf Tournament'; });
   $$('[data-pname]').forEach(i=>i.oninput=()=>{ S.players[+i.dataset.pname].name=i.value||('Player '+(+i.dataset.pname+1)); save(); });
@@ -409,11 +506,11 @@ function bind(){
   $('#importFile')?.addEventListener('change',e=>{
     const f=e.target.files[0]; if(!f) return;
     f.text().then(t=>{ const d=JSON.parse(t);
-      if(!d.players||!d.scores) throw 0; S=d; save(); render(); toast('Backup imported');
-    }).catch(()=>alert('That file is not a valid backup.'));
+      if(!d.players||!d.scores) throw 0; S=d; saveAll(); render(); toast('Backup imported');
+    }).catch(()=>toast('That file is not a valid backup'));
   });
-  $('#demoBtn')?.addEventListener('click',()=>{ if(confirm('Replace current data with demo scores?')){ S=demo(); save(); day=firstOpenDay(); render(); }});
-  $('#resetBtn')?.addEventListener('click',()=>{ if(confirm('Erase all players, courses and scores?')){ S=blank(); save(); day=0; render(); }});
+  armed($('#demoBtn'),'Tap again: replaces everything', ()=>{ S=demo(); saveAll(); day=firstOpenDay(); render(); toast('Demo loaded'); });
+  armed($('#resetBtn'),'Tap again: erases everything', ()=>{ S=blank(); saveAll(); day=0; render(); toast('Tournament reset'); });
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ tab=b.dataset.tab; if(tab==='scores') day=Math.min(day,ND-1); render(); window.scrollTo(0,0); });
 
@@ -430,7 +527,7 @@ function demo(){
   }
   return d;
 }
-render();
+setMode(); render(); initShared();
 </script>
 </body>
 </html>
